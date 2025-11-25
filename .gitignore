@@ -33,3 +33,9 @@ reports/figures/
 # ---- Misc ----
 *.zip
 *.tar.gz
+data/
+toxic_logreg_cv.joblib
+models/
+toxic_logreg_cv.joblib
+data/train_cleaned (2).csv
+data/test_cleaned (2).csv

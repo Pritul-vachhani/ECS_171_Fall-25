@@ -2,6 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import './App.css'
 
+// 🔌 Backend API URL
+const API_URL = 'http://127.0.0.1:8000/predict'
+
+type ApiPrediction = {
+  label: number // 1 = toxic, 0 = non-toxic
+  prob: number  // probability toxic (0–1)
+}
+
 type VerdictLevel = 'low' | 'medium' | 'high'
 
 type Verdict = {
@@ -62,6 +70,7 @@ const highlightForCsv = (text: string, tokens: string[]) => {
   return text.replace(regex, (match) => `<<${match}>>`)
 }
 
+// ⬇️ Lexicon-based evaluator (still used for triggers + CSV)
 const evaluateComment = (input: string, strictness: number): Verdict => {
   const normalized = input.toLowerCase()
   const triggers: string[] = []
@@ -113,7 +122,13 @@ function App() {
   const [csvUrl, setCsvUrl] = useState<string | null>(null)
   const [csvFileName, setCsvFileName] = useState('classified-comments.csv')
 
-  const handleAnalyze = (event: FormEvent<HTMLFormElement>) => {
+  const highlightedComment = useMemo(
+    () => highlightedPreview(comment, verdict?.triggers ?? []),
+    [comment, verdict?.triggers],
+  )
+
+  // 🔁 Analyze a single comment using BACKEND model + lexicon triggers
+  const handleAnalyze = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmed = comment.trim()
     if (!trimmed) {
@@ -121,27 +136,90 @@ function App() {
       setShowConfidence(false)
       return
     }
+
     setShowConfidence(false)
     setLoading(true)
-    window.setTimeout(() => {
-      setVerdict(evaluateComment(trimmed, strictness))
+
+    try {
+      // 1) Call FastAPI backend
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: trimmed }),
+      })
+
+      if (!res.ok) {
+        throw new Error(`Server error: ${res.status}`)
+      }
+
+      const data: ApiPrediction = await res.json() // { label, prob }
+
+      const score = data.prob // backend probability of toxic
+
+      // 2) Map model score to level/label using strictness slider
+      const adjustment = strictness * 0.1
+      const mediumThreshold = Math.max(0.1, Math.min(0.55, 0.35 + adjustment))
+      const highThreshold = Math.max(
+        mediumThreshold + 0.05,
+        Math.min(0.85, 0.65 + adjustment),
+      )
+
+      const level: VerdictLevel =
+        score > highThreshold ? 'high' : score > mediumThreshold ? 'medium' : 'low'
+
+      const label =
+        level === 'high' ? 'Toxic' : level === 'medium' ? 'Caution' : 'Clean'
+
+      // 3) Still use lexicon to find triggers for highlighting
+      const lexiconVerdict = evaluateComment(trimmed, strictness)
+
+      setVerdict({
+        ...lexiconVerdict,
+        score, // override score with real model prob
+        level,
+        label,
+        message: tips[level],
+      })
+    } catch (error) {
+      console.error(error)
+      setVerdict(null)
+    } finally {
       setLoading(false)
-    }, 380)
-  }
-
-  const highlightedComment = useMemo(
-    () => highlightedPreview(comment, verdict?.triggers ?? []),
-    [comment, verdict?.triggers],
-  )
-
-  const handleStrictnessChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const value = Number(event.target.value)
-    setStrictness(value)
-    if (comment.trim()) {
-      setVerdict(evaluateComment(comment.trim(), value))
     }
   }
 
+  // 🔁 When strictness changes, re-map existing score to a new level/label
+  const handleStrictnessChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const value = Number(event.target.value)
+    setStrictness(value)
+
+    setVerdict((current) => {
+      if (!current) return current
+
+      const score = current.score
+      const adjustment = value * 0.1
+      const mediumThreshold = Math.max(0.1, Math.min(0.55, 0.35 + adjustment))
+      const highThreshold = Math.max(
+        mediumThreshold + 0.05,
+        Math.min(0.85, 0.65 + adjustment),
+      )
+
+      const level: VerdictLevel =
+        score > highThreshold ? 'high' : score > mediumThreshold ? 'medium' : 'low'
+
+      const label =
+        level === 'high' ? 'Toxic' : level === 'medium' ? 'Caution' : 'Clean'
+
+      return {
+        ...current,
+        level,
+        label,
+        message: tips[level],
+      }
+    })
+  }
+
+  // 📁 CSV upload still uses lexicon-based evaluateComment for bulk moderation
   const handleCsvUpload = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
