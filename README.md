@@ -37,6 +37,22 @@ You should see
 Environment setup successful!
 
 
+### 5. Model + data files (not tracked in Git)
+
+The following large files are **not** in the repo:
+
+- `toxic_logreg_cv.joblib`
+- `data/train_cleaned (2).csv`
+- `data/test_cleaned (2).csv`
+
+They are available at: (https://drive.google.com/drive/folders/1RMebd6V5TqJg8qaBPMCJ4D1NsdOmL8Zw?usp=sharing) in the folder:Large_Doc_that_are_not_tracked_in_Git
+
+To run the app:
+
+1. Download these files.
+2. Place them in the project root (`ECS_171_Fall-25/`) and `data/` folder as above.
+3. Start backend: `python -m uvicorn src.api:app --reload`
+4. Start frontend: `cd frontend && npm run dev`
 
 
 
